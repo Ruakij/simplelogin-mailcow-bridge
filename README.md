@@ -236,7 +236,7 @@ Depending on your Authentication-method in mailcow, you might have to create an 
 1. In Bitwarden, when creating a new login item, click the **Generate** button in the Username field: Then **Options** > **Type: Forwarded Email address** -> **SimpleLogin**
 2. Set
     - **API Key**: Your Mailcow email address and password in the format `<email@domain.com>:<password>`
-    - **Self-host server URL**: e.g. `http://your-bridge-address/`
+    - **Self-host server URL**: e.g. `http://your-bridge-address` (without a trailing slash)
 
 <br>
 
