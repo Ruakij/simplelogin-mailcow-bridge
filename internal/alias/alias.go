@@ -316,13 +316,9 @@ func replaceTemplateVariables(pattern string, nameValues map[string]string) (str
 			minLength, maxLength = maxLength, minLength
 		}
 
-		// Apply sensible defaults if values are unreasonable
-		if minLength <= 0 {
-			minLength = 1
-		}
-		if maxLength > 50 {
-			maxLength = 50 // Reasonable upper limit
-		}
+		// Keep 1 <= min <= max <= 50
+		minLength = min(max(minLength, 1), 50)
+		maxLength = min(max(maxLength, minLength), 50)
 
 		// Generate appropriate replacement based on type
 		var replacement string

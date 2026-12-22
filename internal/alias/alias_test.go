@@ -3,6 +3,7 @@ package alias
 import (
 	"fmt"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 )
@@ -173,5 +174,19 @@ func TestUnknownPlaceholderWithLength(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("no result")
+	}
+}
+
+func TestLengthOutOfRange(t *testing.T) {
+	for pattern, want := range map[string]int{
+		"{word-chars:60}": 50,
+		"{chars:60,70}":   50,
+		"{numbers:0}":     1,
+		"{word:0,0}":      1,
+	} {
+		alias, err := GenerateAlias("user@example.com", pattern+"@%d")
+		if local, _, _ := strings.Cut(alias, "@"); err != nil || len(local) != want {
+			t.Errorf("%s: %q %v, want %d characters", pattern, alias, err, want)
+		}
 	}
 }
