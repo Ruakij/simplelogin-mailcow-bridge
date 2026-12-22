@@ -58,6 +58,8 @@ paths:
                     expiration_date: 2036-04-17T10:30:00Z
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "502":
@@ -89,6 +91,24 @@ components:
                 'username:password'
             authFailed:
               value: "Authentication failed: IMAP authentication failed"
+    TooManyRequests:
+      description: >-
+        Too many failed logins from the client address or for the account, or too
+        many of its logins in progress.
+      headers:
+        Retry-After:
+          description: Seconds until the next attempt
+          schema:
+            type: integer
+      content:
+        text/plain:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            tooManyFailures:
+              value: "Too many failed logins, try again later"
+            tooManyInProgress:
+              value: "Too many login attempts in progress, try again later"
     BadGateway:
       description: >-
         The mail server is unreachable or gave no verdict on the credentials.

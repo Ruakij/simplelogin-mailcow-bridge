@@ -20,6 +20,7 @@ SimpleLogin API implementation for Bitwarden to generate email aliases in Mailco
   - [3.1. Environment Variables](#31-environment-variables)
   - [3.2. Alias Templates](#32-alias-templates)
     - [3.2.1. Length Control](#321-length-control)
+  - [3.3. Failed Login Limit](#33-failed-login-limit)
 - [4. Usage](#4-usage)
   - [4.1. Setting up in Mailcow](#41-setting-up-in-mailcow)
   - [4.2. Setting Up in Bitwarden](#42-setting-up-in-bitwarden)
@@ -151,6 +152,7 @@ Variable | Description | Default
 `ALIAS_GENERATION_PATTERN` | Pattern for generating aliases | `{firstname}.{lastname}@%d`
 `AUTH_CACHE_TTL` | TTL for cached auth entries in seconds (0 to disable) | 300
 `CORS_ALLOW_ORIGIN` | CORS Access-Control-Allow-Origin header value | -
+`TRUSTED_PROXIES` | Comma separated IP addresses or CIDR ranges of reverse proxies whose `X-Forwarded-For` header names the client, see [Failed Login Limit](#33-failed-login-limit) | -
 `LOG_LEVEL` | Log level (DEBUG, INFO, WARN, ERROR) | INFO
 `LOG_COLOR` | Enable colored log output (true/false) | true
 * Required
@@ -201,6 +203,19 @@ Sensible defaults are applied if values aren't provided:
 - Words: 1 word by default
 - Word-chars and chars: 10 characters by default
 - Names: between 3-10 characters by default
+
+<br>
+
+## 3.3. Failed Login Limit
+
+A login that the mail server rejects counts against the client address and against the account. Within 5 minutes of the first failure, the bridge accepts:
+
+- 10 failures per client address (IPv6: per /64 network)
+- 20 failures per account, over all addresses
+
+Beyond that it answers `429 Too Many Requests` with `Retry-After`, without asking the mail server, also for the correct password and for cached logins. A single address cannot lock out an account, several addresses together can. Logins still waiting for the mail server count towards a limit until their outcome is known. When a limit is full that way, further logins wait up to 5 seconds for them and then get a 429 with `Retry-After: 1`. The counters live in memory, are limited to 10000 entries and are reset by a restart.
+
+Behind a reverse proxy every request comes from the proxy's address, so all clients share one limit of 10 failures. Set `TRUSTED_PROXIES` to the address of the proxy as the bridge sees it (with Docker the proxy's container network, not its public address). The bridge then takes the client address from the right-most entry of `X-Forwarded-For` that is not a trusted proxy. The first `X-Forwarded-For` from a peer that is not trusted is logged as a warning. No forwarded header is trusted by default, and `Forwarded` and `X-Real-IP` are never read. Trust only addresses that no client can connect from, as such a client can choose its own address.
 
 <br>
 

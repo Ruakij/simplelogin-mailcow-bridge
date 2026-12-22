@@ -4,8 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -17,6 +21,9 @@ import (
 	"git.ruekov.eu/ruakij/simplelogin-mailcow-bridge/internal/mailcow"
 )
 
+// maxBodySize is far above what a client sends along with an alias request.
+const maxBodySize = 64 << 10
+
 type authenticator interface {
 	Authenticate(username, password string) error
 }
@@ -27,7 +34,10 @@ type API struct {
 	mailcowClient *mailcow.MailcowClient
 	authModule    authenticator
 	router        *mux.Router
-	logger        *logger.Logger
+	failedLogins  *limiter
+	// forwardedWarning limits the hint about TRUSTED_PROXIES to one per process.
+	forwardedWarning sync.Once
+	logger           *logger.Logger
 }
 
 // NewAPI creates a new API handler
@@ -37,6 +47,7 @@ func NewAPI(cfg *config.Config, mailcowClient *mailcow.MailcowClient, authModule
 		mailcowClient: mailcowClient,
 		authModule:    authModule,
 		router:        mux.NewRouter(),
+		failedLogins:  newLimiter(),
 		logger:        logger.WithComponent("API"),
 	}
 
@@ -72,6 +83,16 @@ func (a *API) routes() {
 	a.logger.Debug("Registered route: POST /api/alias/random/new")
 }
 
+// authenticate runs a login and reports to done whether it failed.
+func (a *API) authenticate(done func(failed bool), username, password string) (err error) {
+	rejected := false
+	defer func() { done(rejected) }()
+
+	err = a.authModule.Authenticate(username, password)
+	_, rejected = errors.AsType[auth.RejectedError](err)
+	return err
+}
+
 func (a *API) handleNewAlias(w http.ResponseWriter, r *http.Request) {
 	requestID := fmt.Sprintf("%d", time.Now().UnixNano())
 	log := a.logger.WithRequestID(requestID)
@@ -102,8 +123,30 @@ func (a *API) handleNewAlias(w http.ResponseWriter, r *http.Request) {
 	maskedUser := logger.Mask(username, 0.25)
 	log.Info("Authenticating user: %s", maskedUser)
 
+	if untrustedForwarder(r, a.config.TrustedProxies) {
+		a.forwardedWarning.Do(func() {
+			log.Warn("Ignoring X-Forwarded-For from untrusted peer %s. Behind a reverse proxy all clients share one failed login limit unless TRUSTED_PROXIES names it", r.RemoteAddr)
+		})
+	}
+
+	// The server notices a client going away, which gives up its waiting place,
+	// only once the body is read. The content is of no use here.
+	_, _ = io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, maxBodySize))
+
+	done, retryAfter, blocked := a.failedLogins.reserve(r.Context(), loginLimits(r, a.config.TrustedProxies, username)...)
+	if done == nil {
+		reason := "Too many login attempts in progress"
+		if blocked {
+			reason = "Too many failed logins"
+		}
+		log.Warn("%s for user %s or client address of %s", reason, maskedUser, r.RemoteAddr)
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter.Seconds()))))
+		http.Error(w, reason+", try again later", http.StatusTooManyRequests)
+		return
+	}
+
 	// Authenticate user against Mailcow
-	if err := a.authModule.Authenticate(username, password); err != nil {
+	if err := a.authenticate(done, username, password); err != nil {
 		if _, rejected := errors.AsType[auth.RejectedError](err); !rejected {
 			// The error names the mail server address, so it stays in the log.
 			log.Error("Authentication unavailable: %v", err)

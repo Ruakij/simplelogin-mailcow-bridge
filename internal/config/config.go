@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -22,6 +23,8 @@ type Config struct {
 	AuthCacheTTL int // in seconds, 0 means disabled
 	// CORS configuration
 	CORSAllowOrigin string
+	// Proxies whose X-Forwarded-For names the client, for the failed login limit
+	TrustedProxies []netip.Prefix
 	// Logging configuration
 	LogLevel    string
 	LogColorize bool
@@ -37,7 +40,13 @@ func LoadConfig() (*Config, error) {
 		return nil, err
 	}
 
+	trustedProxies, err := parsePrefixes(os.Getenv("TRUSTED_PROXIES"))
+	if err != nil {
+		return nil, fmt.Errorf("invalid TRUSTED_PROXIES: %w", err)
+	}
+
 	cfg := &Config{
+		TrustedProxies:            trustedProxies,
 		Port:                      getEnvInt("PORT", 8080),
 		MailcowAdminAPIURL:        getEnvString("MAILCOW_ADMIN_API_URL", ""),
 		MailcowAdminAPIKey:        getEnvString("MAILCOW_ADMIN_API_KEY", ""),
@@ -92,6 +101,36 @@ func getEnvBool(key string, defaultValue bool) bool {
 	}
 
 	return parsed
+}
+
+// parsePrefixes reads a comma separated list of IP addresses and CIDR ranges.
+func parsePrefixes(list string) ([]netip.Prefix, error) {
+	var prefixes []netip.Prefix
+	for entry := range strings.SplitSeq(list, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if addr, err := netip.ParseAddr(entry); err == nil {
+			// Peers are compared unmapped, so IPv4 entries have to be as well.
+			addr = addr.Unmap()
+			prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
+			continue
+		}
+		prefix, err := netip.ParsePrefix(entry)
+		if err != nil {
+			return nil, fmt.Errorf("%q is neither an IP address nor a CIDR range", entry)
+		}
+		if addr := prefix.Addr(); addr.Is4In6() {
+			bits := prefix.Bits() - 96
+			if bits < 0 {
+				return nil, fmt.Errorf("%q mixes IPv4-mapped and other IPv6 addresses", entry)
+			}
+			prefix = netip.PrefixFrom(addr.Unmap(), bits)
+		}
+		prefixes = append(prefixes, prefix)
+	}
+	return prefixes, nil
 }
 
 func checkRequiredEnvKeys(keys ...string) error {

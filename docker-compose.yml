@@ -20,6 +20,8 @@ services:
       - MAILCOW_ALIAS_ALLOW_SEND_AS=false
       - MAILCOW_ALIAS_PUBLIC_COMMENT=simplelogin-mailcow-bridge
       - CORS_ALLOW_ORIGIN=
+      # Addresses or CIDR ranges of reverse proxies whose X-Forwarded-For names the client
+      - TRUSTED_PROXIES=
       # Auth caching configuration
       - AUTH_CACHE_TTL=300  # in seconds, 0 to disable
       # Logging configuration
