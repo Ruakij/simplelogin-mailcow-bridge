@@ -7,13 +7,18 @@ import (
 	"fmt"
 	"net"
 	"net/smtp"
+	"net/textproto"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"git.ruekov.eu/ruakij/simplelogin-mailcow-bridge/internal/logger"
+	"github.com/emersion/go-imap"
 	"github.com/emersion/go-imap/client"
+	"github.com/emersion/go-imap/commands"
+	"github.com/emersion/go-imap/responses"
 	"github.com/emersion/go-sasl"
 )
 
@@ -24,6 +29,17 @@ const (
 	// an address with recent failures, Dovecot by more than 15 seconds.
 	DialogueTimeout = 30 * time.Second
 )
+
+// RejectedError reports that the mail server refused the credentials. Every other
+// authentication error means that the server gave no verdict on them.
+type RejectedError struct{ Err error }
+
+func (e RejectedError) Error() string { return e.Err.Error() }
+
+func (e RejectedError) Unwrap() error { return e.Err }
+
+// serverFaults are the codes of a tagged NO which leave the credentials unjudged.
+var serverFaults = []imap.StatusRespCode{"UNAVAILABLE", "LIMIT", "SERVERBUG", "INUSE"}
 
 // AuthModule is a module for authenticating users against Mailcow
 type AuthModule struct {
@@ -220,10 +236,40 @@ func imapDialogue(conn net.Conn, username, password string, accepted *atomic.Boo
 		log.Error("%v, which the login requires", err)
 		return err
 	}
+	saslIR, err := c.Support("SASL-IR")
+	if err != nil {
+		log.Error("Failed to read IMAP capabilities: %v", err)
+		return fmt.Errorf("failed to read IMAP capabilities: %w", err)
+	}
 
-	if err := c.Authenticate(sasl.NewPlainClient("", username, password)); err != nil {
-		log.Error("IMAP login failed: %v", err)
+	mechanism := sasl.NewPlainClient("", username, password)
+	_, initialResponse, err := mechanism.Start()
+	if err != nil {
 		return fmt.Errorf("IMAP authentication failed: %w", err)
+	}
+	command := &commands.Authenticate{Mechanism: sasl.Plain}
+	exchange := &responses.Authenticate{Mechanism: mechanism, RepliesCh: make(chan []byte, 10)}
+	// The response goes on the command line only if the server allows that,
+	// otherwise it follows the server's continuation request.
+	if saslIR {
+		command.InitialResponse = initialResponse
+	} else {
+		exchange.InitialResponse = initialResponse
+	}
+
+	// Client.Authenticate does not tell a refusal from a lost connection, the
+	// status does.
+	status, err := c.Execute(command, exchange)
+	if err == nil {
+		err = status.Err()
+	}
+	if err != nil {
+		log.Error("IMAP login failed: %v", err)
+		err = fmt.Errorf("IMAP authentication failed: %w", err)
+		if status != nil && status.Type == imap.StatusRespNo && !slices.Contains(serverFaults, status.Code) {
+			return RejectedError{err}
+		}
+		return err
 	}
 	accepted.Store(true)
 	log.Debug("IMAP login successful")
@@ -266,9 +312,22 @@ func smtpDialogue(conn net.Conn, host string, auth smtp.Auth, log *logger.Logger
 	}
 	defer c.Close()
 
+	// Auth would greet the server itself and return a refused greeting as if it
+	// answered the credentials.
+	if err := c.Hello("localhost"); err != nil {
+		log.Error("SMTP greeting failed: %v", err)
+		return fmt.Errorf("SMTP greeting failed: %w", err)
+	}
+
 	if err := c.Auth(auth); err != nil {
 		log.Error("SMTP authentication failed: %v", err)
-		return fmt.Errorf("SMTP authentication failed: %w", err)
+		var reply *textproto.Error
+		rejected := errors.As(err, &reply) && reply.Code == 535
+		err = fmt.Errorf("SMTP authentication failed: %w", err)
+		if rejected {
+			return RejectedError{err}
+		}
+		return err
 	}
 	log.Debug("SMTP authentication successful")
 

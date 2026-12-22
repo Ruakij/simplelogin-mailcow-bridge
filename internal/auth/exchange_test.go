@@ -57,7 +57,7 @@ func authenticateWithin(t *testing.T, module *AuthModule, username, password str
 }
 
 // Silence, a hangup, BYE and unasked continuation requests in place of each
-// answer of the SASL exchange fail the login and leave nothing running.
+// answer of the SASL exchange give no verdict and leave nothing running.
 func TestBrokenSASLExchange(t *testing.T) {
 	answers := []struct{ name, send string }{
 		{"silent", ""},
@@ -102,7 +102,7 @@ func TestBrokenSASLExchange(t *testing.T) {
 						module.timeout = 200 * time.Millisecond
 
 						err := authenticateWithin(t, module, credentials.username, credentials.password)
-						if err == nil {
+						if _, rejected := errors.AsType[RejectedError](err); err == nil || rejected {
 							t.Errorf("got %v", err)
 						}
 						noLibraryGoroutines(t)
@@ -162,7 +162,7 @@ func TestIMAPServerWithoutAuthPlain(t *testing.T) {
 	})
 
 	err := authenticateWithin(t, module, "u@example.com", "pw")
-	if err == nil || !strings.Contains(err.Error(), "AUTH=PLAIN") {
+	if _, rejected := errors.AsType[RejectedError](err); err == nil || rejected || !strings.Contains(err.Error(), "AUTH=PLAIN") {
 		t.Errorf("got %v", err)
 	}
 	if line := <-sent; line != "" {

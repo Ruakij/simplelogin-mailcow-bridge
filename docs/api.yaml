@@ -60,6 +60,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
 
 components:
   securitySchemes:
@@ -87,6 +89,16 @@ components:
                 'username:password'
             authFailed:
               value: "Authentication failed: IMAP authentication failed"
+    BadGateway:
+      description: >-
+        The mail server is unreachable or gave no verdict on the credentials.
+      content:
+        text/plain:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            authUnavailable:
+              value: "Authentication server unavailable"
     InternalServerError:
       description: Alias generation or Mailcow API error.
       content:

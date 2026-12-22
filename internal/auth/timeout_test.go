@@ -2,6 +2,7 @@ package auth
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -48,6 +49,9 @@ func TestServerSilentAfterGreetingTimesOut(t *testing.T) {
 			go func() { done <- module.Authenticate("u@example.com", "pw") }()
 			select {
 			case err := <-done:
+				if _, rejected := errors.AsType[RejectedError](err); rejected {
+					t.Errorf("timeout counts as a failed login: %v", err)
+				}
 				// A server silent at LOGOUT has accepted the login.
 				if (err == nil) != (tc.command == "LOGOUT") {
 					t.Errorf("got %v", err)

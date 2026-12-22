@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -16,17 +17,21 @@ import (
 	"git.ruekov.eu/ruakij/simplelogin-mailcow-bridge/internal/mailcow"
 )
 
+type authenticator interface {
+	Authenticate(username, password string) error
+}
+
 // API is the API handler
 type API struct {
 	config        *config.Config
 	mailcowClient *mailcow.MailcowClient
-	authModule    *auth.AuthModule
+	authModule    authenticator
 	router        *mux.Router
 	logger        *logger.Logger
 }
 
 // NewAPI creates a new API handler
-func NewAPI(cfg *config.Config, mailcowClient *mailcow.MailcowClient, authModule *auth.AuthModule) *API {
+func NewAPI(cfg *config.Config, mailcowClient *mailcow.MailcowClient, authModule authenticator) *API {
 	api := &API{
 		config:        cfg,
 		mailcowClient: mailcowClient,
@@ -99,6 +104,12 @@ func (a *API) handleNewAlias(w http.ResponseWriter, r *http.Request) {
 
 	// Authenticate user against Mailcow
 	if err := a.authModule.Authenticate(username, password); err != nil {
+		if _, rejected := errors.AsType[auth.RejectedError](err); !rejected {
+			// The error names the mail server address, so it stays in the log.
+			log.Error("Authentication unavailable: %v", err)
+			http.Error(w, "Authentication server unavailable", http.StatusBadGateway)
+			return
+		}
 		errorMsg := fmt.Sprintf("Authentication failed: %v", err)
 		log.Warn("%s", errorMsg)
 		http.Error(w, errorMsg, http.StatusUnauthorized)
