@@ -209,37 +209,6 @@ func generateCoordinatedNames(nameTypes map[string]bool) map[string]string {
 		baseName := generateName(defaultMinNameLength, defaultMaxNameLength)
 
 		for pattern := range nameTypes {
-			// Extract min/max length for custom length name patterns
-			if matches := lengthRegex.FindStringSubmatch(pattern); len(matches) >= 3 {
-				typeStr := matches[1]
-				minLength, _ := strconv.Atoi(matches[2])
-				maxLength := minLength
-				if len(matches) >= 4 && matches[3] != "" {
-					maxLength, _ = strconv.Atoi(matches[3])
-				}
-
-				// Ensure min <= max
-				if minLength > maxLength {
-					minLength, maxLength = maxLength, minLength
-				}
-
-				// Generate name with specific length range
-				switch typeStr {
-				case "firstname":
-					nameValues[pattern] = generateNameWithLength(baseName, 0.3, minLength, maxLength)
-				case "lastname":
-					nameValues[pattern] = generateNameWithLength(baseName, 0.5, minLength, maxLength)
-				case "middlename":
-					nameValues[pattern] = generateNameWithLength(baseName, 0.7, minLength, maxLength)
-				case "nickname":
-					nameValues[pattern] = generateNameWithLength(baseName, 0.4, minLength, maxLength)
-				case "names":
-					nameValues[pattern] = generateNameWithLength(baseName, 0.2, minLength, maxLength)
-				}
-				continue
-			}
-
-			// Handle standard patterns without explicit length
 			switch pattern {
 			case FirstNamePattern:
 				nameValues[FirstNamePattern] = generateNameVariation(baseName, 0.3)
@@ -261,25 +230,6 @@ func generateCoordinatedNames(nameTypes map[string]bool) map[string]string {
 	} else {
 		// Just generate a single name for each type
 		for pattern := range nameTypes {
-			// Extract min/max length for custom length name patterns
-			if matches := lengthRegex.FindStringSubmatch(pattern); len(matches) >= 3 {
-				// typeStr := matches[1]
-				minLength, _ := strconv.Atoi(matches[2])
-				maxLength := minLength
-				if len(matches) >= 4 && matches[3] != "" {
-					maxLength, _ = strconv.Atoi(matches[3])
-				}
-
-				// Ensure min <= max
-				if minLength > maxLength {
-					minLength, maxLength = maxLength, minLength
-				}
-
-				nameValues[pattern] = generateName(minLength, maxLength)
-				continue
-			}
-
-			// Handle standard patterns
 			nameValues[pattern] = generateName(defaultMinNameLength, defaultMaxNameLength)
 		}
 	}
@@ -648,51 +598,6 @@ func generateNameVariation(baseName string, changeRatio float64) string {
 		runes[0] = unicode.ToUpper(runes[0])
 	} else {
 		runes[0] = unicode.ToLower(runes[0])
-	}
-
-	return string(runes)
-}
-
-// generateNameWithLength creates a variation of a name with a specific length
-func generateNameWithLength(baseName string, changeRatio float64, minLength, maxLength int) string {
-	// Generate variation first
-	variation := generateNameVariation(baseName, changeRatio)
-	runes := []rune(variation)
-
-	// If already within range, return as-is
-	if len(runes) >= minLength && len(runes) <= maxLength {
-		return variation
-	}
-
-	// If too short, add characters
-	if len(runes) < minLength {
-		for len(runes) < minLength {
-			// Add characters alternating between vowels and consonants
-			pos := len(runes) - 1 // Add to end
-			lastIsVowel := isVowel(runes[pos])
-
-			var newChar rune
-			if lastIsVowel {
-				newChar = consonants[rand.Intn(len(consonants))]
-			} else {
-				newChar = vowels[rand.Intn(len(vowels))]
-			}
-
-			runes = append(runes, newChar)
-		}
-	}
-
-	// If too long, trim
-	if len(runes) > maxLength {
-		// Try to trim at syllable boundaries if possible
-		trimPoint := maxLength
-		for i := maxLength; i >= minLength; i-- {
-			if i > 0 && i < len(runes) && isVowel(runes[i-1]) && !isVowel(runes[i]) {
-				trimPoint = i
-				break
-			}
-		}
-		runes = runes[:trimPoint]
 	}
 
 	return string(runes)
