@@ -207,17 +207,7 @@ func (l *Logger) SetColor(enable bool) {
 	l.useColors = enable
 }
 
-// GetLevel returns the current log level
-func (l *Logger) GetLevel() int {
-	return l.level
-}
-
 // Global functions that use the default logger
-
-// Default returns the default logger
-func Default() *Logger {
-	return defaultLogger
-}
 
 // SetupGlobal configures the global default logger
 func SetupGlobal(level string, useColors bool) {
@@ -236,24 +226,9 @@ func WithRequestID(id string) *Logger {
 	return defaultLogger.WithRequestID(id)
 }
 
-// Debug logs a message at DEBUG level with the default logger
-func Debug(format string, args ...any) {
-	defaultLogger.log(LevelDebug, format, args...)
-}
-
 // Info logs a message at INFO level with the default logger
 func Info(format string, args ...any) {
 	defaultLogger.log(LevelInfo, format, args...)
-}
-
-// Warn logs a message at WARN level with the default logger
-func Warn(format string, args ...any) {
-	defaultLogger.log(LevelWarn, format, args...)
-}
-
-// Error logs a message at ERROR level with the default logger
-func Error(format string, args ...any) {
-	defaultLogger.log(LevelError, format, args...)
 }
 
 // Fatal logs a message at ERROR level with the default logger, then exits

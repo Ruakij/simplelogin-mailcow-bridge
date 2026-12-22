@@ -20,16 +20,6 @@ const (
 	defaultNumberLength  = 2
 )
 
-// Generator types
-const (
-	TypeWords     = "words"
-	TypeWordChars = "word-chars"
-	TypeChars     = "chars"
-	TypeWord      = "word"
-	TypeNumbers   = "numbers"
-	TypeNames     = "names"
-)
-
 // Template placeholders
 const (
 	DomainPlaceholder = "%d"
