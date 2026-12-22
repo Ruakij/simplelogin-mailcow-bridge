@@ -1,11 +1,17 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"math"
+	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
+
+	"git.ruekov.eu/ruakij/simplelogin-mailcow-bridge/internal/alias"
 )
 
 // Config stores the application configuration
@@ -40,28 +46,59 @@ func LoadConfig() (*Config, error) {
 		return nil, err
 	}
 
-	trustedProxies, err := parsePrefixes(os.Getenv("TRUSTED_PROXIES"))
-	if err != nil {
-		return nil, fmt.Errorf("invalid TRUSTED_PROXIES: %w", err)
+	var invalid []error
+	check := func(key string, err error) {
+		if err != nil {
+			invalid = append(invalid, fmt.Errorf("invalid %s: %w", key, err))
+		}
 	}
+	intSetting := func(key string, defaultValue, minValue, maxValue int) int {
+		value, err := getEnvInt(key, defaultValue, minValue, maxValue)
+		check(key, err)
+		return value
+	}
+	boolSetting := func(key string, defaultValue bool) bool {
+		value, err := getEnvBool(key, defaultValue)
+		check(key, err)
+		return value
+	}
+
+	trustedProxies, err := parsePrefixes(os.Getenv("TRUSTED_PROXIES"))
+	check("TRUSTED_PROXIES", err)
 
 	cfg := &Config{
 		TrustedProxies:            trustedProxies,
-		Port:                      getEnvInt("PORT", 8080),
+		Port:                      intSetting("PORT", 8080, 1, 65535),
 		MailcowAdminAPIURL:        getEnvString("MAILCOW_ADMIN_API_URL", ""),
 		MailcowAdminAPIKey:        getEnvString("MAILCOW_ADMIN_API_KEY", ""),
 		MailcowAuthMethod:         getEnvString("MAILCOW_AUTH_METHOD", "IMAP"),
 		MailcowServerAddress:      getEnvString("MAILCOW_SERVER_ADDRESS", ""),
-		MailcowAliasSOGoVisible:   getEnvBool("MAILCOW_ALIAS_SOGO_VISIBLE", false),
-		MailcowAliasAllowSendAs:   getEnvBool("MAILCOW_ALIAS_ALLOW_SEND_AS", false),
+		MailcowAliasSOGoVisible:   boolSetting("MAILCOW_ALIAS_SOGO_VISIBLE", false),
+		MailcowAliasAllowSendAs:   boolSetting("MAILCOW_ALIAS_ALLOW_SEND_AS", false),
 		MailcowAliasPublicComment: getEnvString("MAILCOW_ALIAS_PUBLIC_COMMENT", "simplelogin-mailcow-bridge"),
 		AliasGenerationPattern:    getEnvString("ALIAS_GENERATION_PATTERN", "{firstname}.{lastname}@%d"),
-		AuthCacheTTL:              getEnvInt("AUTH_CACHE_TTL", 300),
+		AuthCacheTTL:              intSetting("AUTH_CACHE_TTL", 300, math.MinInt32, math.MaxInt32),
 		LogLevel:                  getEnvString("LOG_LEVEL", "INFO"),
-		LogColorize:               getEnvBool("LOG_COLOR", true),
+		LogColorize:               boolSetting("LOG_COLOR", true),
 		CORSAllowOrigin:           getEnvString("CORS_ALLOW_ORIGIN", ""),
 	}
 
+	if method := strings.ToUpper(cfg.MailcowAuthMethod); method != "IMAP" && method != "SMTP" {
+		check("MAILCOW_AUTH_METHOD", fmt.Errorf("%q is neither IMAP nor SMTP", cfg.MailcowAuthMethod))
+	}
+	if level := strings.ToUpper(cfg.LogLevel); !slices.Contains([]string{"DEBUG", "INFO", "WARN", "WARNING", "ERROR"}, level) {
+		check("LOG_LEVEL", fmt.Errorf("%q is not one of DEBUG, INFO, WARN, ERROR", cfg.LogLevel))
+	}
+	if host, port, err := net.SplitHostPort(cfg.MailcowServerAddress); err != nil || host == "" || port == "" {
+		check("MAILCOW_SERVER_ADDRESS", fmt.Errorf("%q is not in the form host:port", cfg.MailcowServerAddress))
+	}
+	// A broken pattern would otherwise fail every request.
+	_, err = alias.GenerateAlias("user@example.com", cfg.AliasGenerationPattern)
+	check("ALIAS_GENERATION_PATTERN", err)
+
+	if len(invalid) > 0 {
+		return nil, errors.Join(invalid...)
+	}
 	return cfg, nil
 }
 
@@ -75,32 +112,32 @@ func getEnvString(key, defaultValue string) string {
 	return value
 }
 
-func getEnvInt(key string, defaultValue int) int {
+func getEnvInt(key string, defaultValue, minValue, maxValue int) (int, error) {
 	value := strings.TrimSpace(os.Getenv(key))
 	if value == "" {
-		return defaultValue
+		return defaultValue, nil
 	}
 
 	parsed, err := strconv.Atoi(value)
-	if err != nil {
-		return defaultValue
+	if err != nil || parsed < minValue || parsed > maxValue {
+		return 0, fmt.Errorf("%q is not a whole number from %d to %d", value, minValue, maxValue)
 	}
 
-	return parsed
+	return parsed, nil
 }
 
-func getEnvBool(key string, defaultValue bool) bool {
+func getEnvBool(key string, defaultValue bool) (bool, error) {
 	value := strings.TrimSpace(os.Getenv(key))
 	if value == "" {
-		return defaultValue
+		return defaultValue, nil
 	}
 
 	parsed, err := strconv.ParseBool(value)
 	if err != nil {
-		return defaultValue
+		return false, fmt.Errorf("%q is neither true nor false", value)
 	}
 
-	return parsed
+	return parsed, nil
 }
 
 // parsePrefixes reads a comma separated list of IP addresses and CIDR ranges.

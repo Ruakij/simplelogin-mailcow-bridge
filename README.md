@@ -139,6 +139,8 @@ git config core.hooksPath .githooks
 
 ## 3.1. Environment Variables
 
+The service does not start with an invalid value and names the variable in the error.
+
 Variable | Description | Default
 ---------|------------|---------
 `PORT` | Port to run the service on | 8080

@@ -43,3 +43,45 @@ func TestTrustedProxies(t *testing.T) {
 		t.Fatalf("host name: %v", err)
 	}
 }
+
+func TestInvalidSettings(t *testing.T) {
+	for key, value := range map[string]string{
+		"PORT":                        "80a",
+		"AUTH_CACHE_TTL":              "5m",
+		"MAILCOW_AUTH_METHOD":         "LDAP",
+		"MAILCOW_SERVER_ADDRESS":      "mail.example.com",
+		"MAILCOW_ALIAS_SOGO_VISIBLE":  "yes",
+		"MAILCOW_ALIAS_ALLOW_SEND_AS": "on",
+		"LOG_COLOR":                   "never",
+		"LOG_LEVEL":                   "TRACE",
+		"ALIAS_GENERATION_PATTERN":    "{wordchars:8}@%d",
+	} {
+		t.Run(key, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv(key, value)
+			if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), key) {
+				t.Errorf("%s=%s: %v", key, value, err)
+			}
+		})
+	}
+}
+
+func TestValidSettings(t *testing.T) {
+	setRequired(t)
+	t.Setenv("PORT", "9000")
+	t.Setenv("AUTH_CACHE_TTL", "0")
+	t.Setenv("MAILCOW_AUTH_METHOD", "smtp")
+	t.Setenv("LOG_LEVEL", "debug")
+
+	cfg, err := LoadConfig()
+	if err != nil || cfg.Port != 9000 || cfg.AuthCacheTTL != 0 {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+
+	// A negative TTL turns the cache off, WARNING is read as WARN.
+	t.Setenv("AUTH_CACHE_TTL", "-1")
+	t.Setenv("LOG_LEVEL", "warning")
+	if cfg, err := LoadConfig(); err != nil || cfg.AuthCacheTTL != -1 {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+}
