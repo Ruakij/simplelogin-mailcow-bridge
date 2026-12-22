@@ -143,7 +143,7 @@ Variable | Description | Default
 `PORT` | Port to run the service on | 8080
 `MAILCOW_ADMIN_API_URL`* | URL of your Mailcow Admin API | -
 `MAILCOW_ADMIN_API_KEY`* | Mailcow Admin API key | -
-`MAILCOW_AUTH_METHOD` | Method to authenticate users (SMTP or IMAP) | IMAP
+`MAILCOW_AUTH_METHOD` | Method to authenticate users (SMTP or IMAP). With IMAP, the server has to offer `AUTH=PLAIN` | IMAP
 `MAILCOW_SERVER_ADDRESS`* | Address to the Mailcow service used for auth (e.g. mail.example.com:993 for IMAP) | -
 `MAILCOW_ALIAS_SOGO_VISIBLE` | Create aliases as visible/selectable sender in SOGo (`true`/`false`) | false
 `MAILCOW_ALIAS_ALLOW_SEND_AS` | Allow the mailbox to send as the alias address in SOGo and SMTP clients (`true`/`false`) | false

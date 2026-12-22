@@ -3,15 +3,26 @@ package auth
 import (
 	"crypto/sha256"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"net/smtp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"git.ruekov.eu/ruakij/simplelogin-mailcow-bridge/internal/logger"
 	"github.com/emersion/go-imap/client"
+	"github.com/emersion/go-sasl"
+)
+
+const (
+	// DialTimeout limits connecting to the mail server, TLS handshake included.
+	DialTimeout = 10 * time.Second
+	// DialogueTimeout limits everything after that. Mail servers delay logins from
+	// an address with recent failures, Dovecot by more than 15 seconds.
+	DialogueTimeout = 30 * time.Second
 )
 
 // AuthModule is a module for authenticating users against Mailcow
@@ -22,6 +33,8 @@ type AuthModule struct {
 	cache         map[string]time.Time
 	cacheMutex    sync.RWMutex
 	logger        *logger.Logger
+	timeout       time.Duration
+	tlsConfig     *tls.Config // nil verifies against the system roots
 }
 
 // NewAuthModule creates a new AuthModule
@@ -36,6 +49,7 @@ func NewAuthModule(method, serverAddress string, cacheTTL int) (*AuthModule, err
 		cacheTTL:      time.Duration(cacheTTL) * time.Second,
 		cache:         make(map[string]time.Time),
 		logger:        logger.WithComponent("Auth"),
+		timeout:       DialogueTimeout,
 	}, nil
 }
 
@@ -167,27 +181,51 @@ func (a *AuthModule) authenticateIMAP(username, password, requestID string) erro
 	log := a.logger.WithRequestID(requestID)
 	log.Debug("Establishing TLS connection to IMAP server")
 
-	dialer := &net.Dialer{Timeout: 30 * time.Second}
-	conn, err := tls.DialWithDialer(dialer, "tcp", a.serverAddress, &tls.Config{
-		InsecureSkipVerify: false,
-	})
+	conn, err := a.dial()
 	if err != nil {
 		log.Error("Failed to connect to IMAP server: %v", err)
 		return fmt.Errorf("failed to connect to IMAP server: %w", err)
 	}
-	defer conn.Close()
 	log.Debug("TLS connection established")
 
+	// A server which accepts the login and leaves LOGOUT unanswered has given
+	// its verdict.
+	var accepted atomic.Bool
+	err = a.converse(conn, func() error {
+		return imapDialogue(conn, username, password, &accepted, log)
+	})
+	if errors.Is(err, errNoAnswer) && accepted.Load() {
+		return nil
+	}
+	return err
+}
+
+// imapDialogue logs in with AUTHENTICATE PLAIN, which sends the credentials as
+// base64. LOGIN sends some of them as a literal, and go-imap waits for the
+// server to ask for it even after the connection is gone.
+func imapDialogue(conn net.Conn, username, password string, accepted *atomic.Bool, log *logger.Logger) error {
 	c, err := client.New(conn)
 	if err != nil {
 		log.Error("Failed to create IMAP client: %v", err)
 		return fmt.Errorf("failed to create IMAP client: %w", err)
 	}
 
-	if err := c.Login(username, password); err != nil {
+	offered, err := c.SupportAuth(sasl.Plain)
+	if err != nil {
+		log.Error("Failed to read IMAP capabilities: %v", err)
+		return fmt.Errorf("failed to read IMAP capabilities: %w", err)
+	}
+	if !offered {
+		err = errors.New("IMAP server does not offer AUTH=PLAIN")
+		log.Error("%v, which the login requires", err)
+		return err
+	}
+
+	if err := c.Authenticate(sasl.NewPlainClient("", username, password)); err != nil {
 		log.Error("IMAP login failed: %v", err)
 		return fmt.Errorf("IMAP authentication failed: %w", err)
 	}
+	accepted.Store(true)
 	log.Debug("IMAP login successful")
 
 	if err := c.Logout(); err != nil {
@@ -210,15 +248,17 @@ func (a *AuthModule) authenticateSMTP(username, password, requestID string) erro
 
 	auth := smtp.PlainAuth("", username, password, host)
 
-	conn, err := tls.Dial("tcp", a.serverAddress, &tls.Config{
-		InsecureSkipVerify: false,
-	})
+	conn, err := a.dial()
 	if err != nil {
 		log.Error("Failed to connect to SMTP server: %v", err)
 		return fmt.Errorf("failed to connect to SMTP server: %w", err)
 	}
-	defer conn.Close()
+	return a.converse(conn, func() error {
+		return smtpDialogue(conn, host, auth, log)
+	})
+}
 
+func smtpDialogue(conn net.Conn, host string, auth smtp.Auth, log *logger.Logger) error {
 	c, err := smtp.NewClient(conn, host)
 	if err != nil {
 		log.Error("Failed to create SMTP client: %v", err)
@@ -233,4 +273,33 @@ func (a *AuthModule) authenticateSMTP(username, password, requestID string) erro
 	log.Debug("SMTP authentication successful")
 
 	return nil
+}
+
+var errNoAnswer = errors.New("no answer from the mail server")
+
+// dial connects to the mail server.
+func (a *AuthModule) dial() (*tls.Conn, error) {
+	return tls.DialWithDialer(&net.Dialer{Timeout: DialTimeout}, "tcp", a.serverAddress, a.tlsConfig)
+}
+
+// converse runs dialogue on the connection and closes it. It returns at the
+// dialogue timeout even if dialogue does not: closing the connection ends the
+// reads and writes of a mail library, but not necessarily every wait in it.
+func (a *AuthModule) converse(conn *tls.Conn, dialogue func() error) error {
+	result := make(chan error, 1)
+	go func() {
+		defer conn.Close()
+		result <- dialogue()
+	}()
+
+	timeout := time.NewTimer(a.timeout)
+	defer timeout.Stop()
+	select {
+	case err := <-result:
+		return err
+	case <-timeout.C:
+		// Closing the TLS connection sends an alert, which can block.
+		_ = conn.NetConn().Close()
+		return fmt.Errorf("%w within %s", errNoAnswer, a.timeout)
+	}
 }
