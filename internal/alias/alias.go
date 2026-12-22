@@ -485,7 +485,12 @@ func generateChars(length int) string {
 
 	// Rest can be any allowed character
 	if length > 1 {
-		result += generateRandomChars(allCharsAllowed, length-1)
+		// A dot at the end or next to another dot makes the local part invalid.
+		tail := generateRandomChars(allCharsAllowed, length-1)
+		for strings.Contains(tail, "..") || strings.HasSuffix(tail, ".") {
+			tail = generateRandomChars(allCharsAllowed, length-1)
+		}
+		result += tail
 	}
 
 	return result

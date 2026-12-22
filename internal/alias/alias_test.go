@@ -2,6 +2,7 @@ package alias
 
 import (
 	"fmt"
+	"net/mail"
 	"regexp"
 	"strings"
 	"testing"
@@ -187,6 +188,15 @@ func TestLengthOutOfRange(t *testing.T) {
 		alias, err := GenerateAlias("user@example.com", pattern+"@%d")
 		if local, _, _ := strings.Cut(alias, "@"); err != nil || len(local) != want {
 			t.Errorf("%s: %q %v, want %d characters", pattern, alias, err, want)
+		}
+	}
+}
+
+func TestCharsMakeValidAddresses(t *testing.T) {
+	for range 10000 {
+		alias, err := GenerateAlias("user@example.com", "{chars}@%d")
+		if _, parseErr := mail.ParseAddress(alias); err != nil || parseErr != nil {
+			t.Fatalf("%q: %v %v", alias, err, parseErr)
 		}
 	}
 }
