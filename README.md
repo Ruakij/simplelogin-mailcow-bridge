@@ -167,7 +167,8 @@ The bridge supports a sophisticated template engine for generating aliases. You 
 
 Pattern | Description | Example Output
 --------|------------|---------------
-`{word}` | Random lowercase word of exact length N | `ocean`
+`{word}` | 10 random letters, as no word in the built-in list has 10 | `onfxvqxuby`
+`{word:N}` | Built-in word with N letters, N random letters if there is none | `ocean`
 `{words}` | Random word or word combination | `brightocean`
 `{words:N}` | N random words with separator | `royal.tiger.mountain`
 `{word-chars}` | Alphanumeric string starting with a letter | `t5k7bs1q9p`

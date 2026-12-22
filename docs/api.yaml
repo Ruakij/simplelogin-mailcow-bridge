@@ -130,8 +130,6 @@ components:
               value: "Failed to generate alias: invalid email format"
             createAliasError:
               value: "Failed to create alias in Mailcow: failed to create alias"
-            senderAclError:
-              value: "Failed to update sender ACL for alias send-as: request failed"
 
   schemas:
     RandomAliasRequest:
