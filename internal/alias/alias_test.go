@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"testing"
+	"time"
 )
 
 func TestGenerateNames(t *testing.T) {
@@ -156,5 +157,21 @@ func TestNameGenerator(t *testing.T) {
 		// Different change ratios
 		ratio := 0.2 + float64(i)*0.05
 		fmt.Printf("  %.2f: %s\n", ratio, generateNameVariation(baseName, ratio))
+	}
+}
+
+func TestUnknownPlaceholderWithLength(t *testing.T) {
+	done := make(chan error, 1)
+	go func() {
+		_, err := GenerateAlias("user@example.com", "{wordchars:8}@%d")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("unknown placeholder accepted")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no result")
 	}
 }

@@ -143,14 +143,15 @@ func GenerateAlias(email, pattern string) (string, error) {
 	}
 
 	// Process template
-	processed := pattern
-
 	// First identify if there are matching name types to coordinate
 	nameTypes := identifyNameTypes(pattern)
 	nameValues := generateCoordinatedNames(nameTypes)
 
 	// Replace template variables
-	processed = replaceTemplateVariables(processed, nameValues)
+	processed, err := replaceTemplateVariables(pattern, nameValues)
+	if err != nil {
+		return "", err
+	}
 
 	// Replace domain placeholder
 	processed = strings.ReplaceAll(processed, DomainPlaceholder, domain)
@@ -287,7 +288,7 @@ func generateCoordinatedNames(nameTypes map[string]bool) map[string]string {
 }
 
 // replaceTemplateVariables replaces all template variables in the pattern
-func replaceTemplateVariables(pattern string, nameValues map[string]string) string {
+func replaceTemplateVariables(pattern string, nameValues map[string]string) (string, error) {
 	result := pattern
 
 	// Replace name patterns first if they exist
@@ -346,8 +347,8 @@ func replaceTemplateVariables(pattern string, nameValues map[string]string) stri
 			// Generate a new name with the specified length constraints
 			replacement = generateName(minLength, maxLength)
 		default:
-			// Unknown type, leave it as is
-			replacement = matches[0]
+			// Leaving it in place would match it again forever.
+			return "", fmt.Errorf("unknown placeholder %s", matches[0])
 		}
 
 		// Replace just the first occurrence
@@ -357,7 +358,7 @@ func replaceTemplateVariables(pattern string, nameValues map[string]string) stri
 	// Handle simple patterns without length specifications
 	result = processSimplePatterns(result)
 
-	return result
+	return result, nil
 }
 
 // processSimplePatterns handles patterns without explicit length parameters
