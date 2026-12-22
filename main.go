@@ -86,6 +86,20 @@ func setupCacheCleanup(authModule *auth.AuthModule, interval time.Duration) {
 	log.Info("Auth cache cleanup initialized with interval: %s", interval)
 }
 
+// newServer bounds how long a client may take, so that slow or idle connections
+// cannot pile up. WriteTimeout has to exceed the waiting
+// and the calls to the mail server and mailcow that one request can take.
+func newServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       20 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+}
+
 func main() {
 	// Load configuration first (without logging)
 	cfg, err := config.LoadConfig()
@@ -146,7 +160,7 @@ func main() {
 	// Start server
 	serverAddr := fmt.Sprintf(":%d", cfg.Port)
 	logger.Info("Server starting and listening on port %d...", cfg.Port)
-	if err := http.ListenAndServe(serverAddr, handler); err != nil {
+	if err := newServer(serverAddr, handler).ListenAndServe(); err != nil {
 		logger.Fatal("Server failed to start: %v", err)
 	}
 }

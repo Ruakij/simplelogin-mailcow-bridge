@@ -11,6 +11,9 @@ import (
 
 const mailcowAPIKeyHeader = "X-API-Key"
 
+// RequestTimeout limits one call to the mailcow API.
+const RequestTimeout = 10 * time.Second
+
 // MailcowClient is a client for the Mailcow Admin API
 type MailcowClient struct {
 	apiURL     string
@@ -27,7 +30,7 @@ func NewMailcowClient(apiURL, apiKey string) (*MailcowClient, error) {
 
 	// Create HTTP client with reasonable timeouts
 	client := &http.Client{
-		Timeout: 10 * time.Second,
+		Timeout: RequestTimeout,
 		// A followed redirect can turn the POST into a GET and hands the API key to the target.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
