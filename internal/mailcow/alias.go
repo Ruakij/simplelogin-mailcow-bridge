@@ -71,9 +71,43 @@ func (c *MailcowClient) CreateAlias(address, gotoAddress string, sogoVisible boo
 		return fmt.Errorf("status %d: %s", resp.StatusCode, string(body))
 	}
 
-	_, _ = io.Copy(io.Discard, resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return fmt.Errorf("failed to read response: %w", err)
+	}
+	if err := checkResult(body); err != nil {
+		log.Error("Mailcow refused the alias: %v", err)
+		return err
+	}
 
 	log.Info("Successfully created alias in Mailcow")
+	return nil
+}
+
+type apiResult struct {
+	Type string          `json:"type"`
+	Msg  json.RawMessage `json:"msg"`
+}
+
+// checkResult finds failures in the body, as mailcow answers HTTP 200 for them
+// too. The body is one result object or a list of them.
+func checkResult(body []byte) error {
+	var results []apiResult
+	if err := json.Unmarshal(body, &results); err != nil {
+		var single apiResult
+		if err := json.Unmarshal(body, &single); err != nil {
+			return fmt.Errorf("unexpected response: %w", err)
+		}
+		results = []apiResult{single}
+	}
+	if len(results) == 0 {
+		return fmt.Errorf("unexpected response: empty result list")
+	}
+	for _, r := range results {
+		if r.Type != "success" {
+			return fmt.Errorf("mailcow reported %q: %s", r.Type, r.Msg)
+		}
+	}
 	return nil
 }
 
