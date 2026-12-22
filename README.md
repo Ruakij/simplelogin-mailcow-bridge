@@ -184,7 +184,7 @@ Pattern | Description | Example Output
 `{nickname}` | Random nickname | `niko`
 `%d` | Domain from user's email | `example.com`
 
-When using multiple name placeholders, they'll be coordinated to have a similar style.
+When using multiple name placeholders without a length, they'll be coordinated to have a similar style.
 
 ### 3.2.1. Length Control
 
