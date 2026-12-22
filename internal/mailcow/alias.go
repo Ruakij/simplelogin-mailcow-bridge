@@ -25,7 +25,7 @@ func (c *MailcowClient) CreateAlias(address, gotoAddress string, sogoVisible boo
 	requestID := fmt.Sprintf("MCOW-%d", time.Now().UnixNano())
 	log := c.logger.WithRequestID(requestID)
 
-	log.Info("Creating new Mailcow alias: %s -> %s", address, gotoAddress)
+	log.Info("Creating new Mailcow alias: %s -> %s", logger.Mask(address, 0.25), logger.Mask(gotoAddress, 0.25))
 
 	requestBody, err := json.Marshal(createAliasRequest{
 		Address:       address,

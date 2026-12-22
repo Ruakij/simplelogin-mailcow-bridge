@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -74,5 +77,29 @@ func TestRedirectsAreNotFollowed(t *testing.T) {
 	}
 	if n := reached.Load(); n != 0 {
 		t.Errorf("redirect target got %d requests", n)
+	}
+}
+
+// The logger holds on to the process stdout, so its output is read from a child.
+func TestAddressesAreMaskedInLogs(t *testing.T) {
+	const alias, mailbox = "secretalias@example.com", "secretmailbox@example.com"
+	if os.Getenv("LOG_CHILD") != "" {
+		client := fakeMailcow(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `{"type":"success"}`) })
+		if err := client.CreateAlias(alias, mailbox, false, false, ""); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+
+	child := exec.Command(os.Args[0], "-test.run=^TestAddressesAreMaskedInLogs$")
+	child.Env = append(os.Environ(), "LOG_CHILD=1")
+	out, err := child.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, address := range []string{alias, mailbox} {
+		if strings.Contains(string(out), address) {
+			t.Errorf("%s is logged in full", address)
+		}
 	}
 }
