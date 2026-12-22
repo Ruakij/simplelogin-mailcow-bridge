@@ -83,7 +83,7 @@ Minimal example:
   - MAILCOW_ADMIN_API_URL=https://mail.example.com
   - MAILCOW_ADMIN_API_KEY=your-mailcow-api-key
   - MAILCOW_SERVER_ADDRESS=mail.example.com:993  # For IMAP (default)
-  - CORS_ALLOW_ORIGIN=https://your-bitwarden-address/
+  - CORS_ALLOW_ORIGIN=https://your-bitwarden-address  # origin only, without a trailing slash
 ```
 
 3. Run the service:
