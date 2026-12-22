@@ -28,6 +28,8 @@ func NewMailcowClient(apiURL, apiKey string) (*MailcowClient, error) {
 	// Create HTTP client with reasonable timeouts
 	client := &http.Client{
 		Timeout: 10 * time.Second,
+		// A followed redirect can turn the POST into a GET and hands the API key to the target.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 
 	mc := &MailcowClient{
